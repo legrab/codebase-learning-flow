@@ -9,8 +9,8 @@ adoption/README.md	2445
 docs/AGENTIC_WORKFLOW_SANITY.md	11071
 docs/ARCHITECTURE.md	9277
 docs/DESIGN_NOTES.md	50471
-docs/EXAMPLE_WALKTHROUGH.md	3614
 docs/EDUCATION_MODEL.md	5452
+docs/EXAMPLE_WALKTHROUGH.md	3614
 docs/INITIALIZE_LEARNING_FLOW.md	12199
 docs/README.md	4419
 docs/references/REFERENCE_INTEGRATION.md	4551
@@ -41,7 +41,7 @@ sample/common/.agents/skills/structured-change/templates/structure.md	243
 sample/common/agentic-flow/.managed-files	190
 sample/common/agentic-flow/.managed-skills	106
 sample/common/agentic-flow/.repository-files	25
-sample/common/agentic-flow/AGENTS.md	7624
+sample/common/agentic-flow/AGENTS.md	7765
 sample/common/agentic-flow/CONFIGURE.md	4469
 sample/common/agentic-flow/DECISIONS.md	963
 sample/common/agentic-flow/EDUCATION.md	5232
@@ -54,6 +54,10 @@ sample/common/agentic-flow/ROOT_INTEGRATION.md	4026
 sample/common/agentic-flow/SETTINGS.md	544
 sample/common/agentic-flow/WORKFLOW.md	6080
 sample/common/local/learning-history.md	1528
+sample/extensions/engineering/.agents/skills/engineering-practices/SKILL.md	5810
+sample/extensions/engineering/learning-flow/.extensions/engineering/managed-files	92
+sample/extensions/engineering/learning-flow/.extensions/engineering/managed-skills	22
+sample/extensions/engineering/learning-flow/ENGINEERING.md	6952
 sample/extensions/regulatory/.agents/skills/regulatory-knowledge/SKILL.md	3530
 sample/extensions/regulatory/.agents/skills/regulatory-knowledge/knowledge/regulatory/audit-trails.md	1444
 sample/extensions/regulatory/.agents/skills/regulatory-knowledge/knowledge/regulatory/cfr-part-11-overview.md	2336
@@ -104,11 +108,12 @@ scripts/install.ps1	61382
 scripts/install.sh	51884
 scripts/register-vault.ps1	21228
 scripts/register-vault.sh	16299
-skill-evals/README.md	1689
+skill-evals/README.md	1914
 skill-evals/adoption-cases.yaml	1337
 skill-evals/agentic-cases.yaml	10617
 skill-evals/conversation-cases.yaml	3653
+skill-evals/engineering-cases.yaml	2035
 skill-evals/full-cases.yaml	5001
+skill-evals/learning-lifecycle-cases.yaml	1599
 skill-evals/minimal-cases.yaml	3913
 skill-evals/structured-change-cases.yaml	4710
-skill-evals/learning-lifecycle-cases.yaml	1599

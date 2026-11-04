@@ -40,8 +40,9 @@ require it.
 4. General understanding requests use `learn-anything`; current-repository understanding uses repository learning.
 5. During implementation, reinforce understanding when useful without turning the task into a lesson.
 6. Use `structured-change` alongside the active route only for one consequential, ambiguous, or regulated change.
-7. Read configuration documents only when configuration matters.
-8. Make current understanding explicit (see "Making reasoning explicit" in `WORKFLOW.md`) only when it materially improves correctness or communication.
+7. Before designing or implementing code, read `learning-flow/ENGINEERING.md` when it exists; its rules apply only when their trigger fires.
+8. Read configuration documents only when configuration matters.
+9. Make current understanding explicit (see "Making reasoning explicit" in `WORKFLOW.md`) only when it materially improves correctness or communication.
 
 ## Learning behavior
 

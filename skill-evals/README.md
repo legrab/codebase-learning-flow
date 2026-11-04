@@ -15,6 +15,7 @@ flowchart LR
 - `full-cases.yaml` checks focused skill routing, responsible machine-generated work review, domain depth, and anti-ceremony behavior.
 - `structured-change-cases.yaml` checks when Explore/Design/Approve is (and is not) warranted, decision-record promotion discipline, traceability proportionality, and the regulatory extension's additive, non-reproducing behavior.
 - `learning-lifecycle-cases.yaml` checks learning placement and periodic freshness review.
+- `engineering-cases.yaml` checks that engineering-extension rules fire only on their triggers and produce checkable outcomes (structure first, options over subclasses, scripted mechanics, commit curation, characterization).
 - `adoption-cases.yaml` checks guided integration into a repository with an existing agentic setup.
 
 Lifecycle and adoption cases guard the same thing as the rest of the suite: no unnecessary context expansion, no unnecessary framework ceremony.
