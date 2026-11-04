@@ -4,6 +4,17 @@
 
 ### Added
 
+- An optional `engineering` extension (`learning-flow/ENGINEERING.md` and the
+  `engineering-practices` skill) with seven trigger → action → check coding
+  rules: structure before internals, decisions down and configuration up,
+  typed options over subclasses, callbacks, or strings, scripts over manual
+  precision, curated commits, machine-checkable completion, and
+  characterization before change.
+- `agentic-flow/AGENTS.md` routes design and implementation work to
+  `ENGINEERING.md` when it is installed.
+- The installer accepts several extensions at once
+  (`--extension regulatory,engineering`) and tracks each extension's managed
+  files separately, migrating existing single-extension installations.
 - A managed host-discovery contract with a reviewed Cursor User Rule for global
   installations, plus installer guidance that makes the required host bridge
   explicit without mutating account settings.

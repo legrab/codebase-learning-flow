@@ -1,14 +1,14 @@
 .gitattributes	40
 .gitignore	324
 AGENTS.md	2995
-CHANGELOG.md	33474
+CHANGELOG.md	34188
 LICENSE	2213
-README.md	13905
+README.md	14605
 adoption/ADOPT.md	4177
 adoption/README.md	2445
 docs/AGENTIC_WORKFLOW_SANITY.md	11071
 docs/ARCHITECTURE.md	9277
-docs/DESIGN_NOTES.md	50471
+docs/DESIGN_NOTES.md	52848
 docs/EDUCATION_MODEL.md	5452
 docs/EXAMPLE_WALKTHROUGH.md	3614
 docs/INITIALIZE_LEARNING_FLOW.md	12199
@@ -20,7 +20,7 @@ docs/references/REFERENCE_REVIEW_GOOSE.md	2486
 docs/references/REFERENCE_REVIEW_LEARNING_FLOW_ADJUSTMENT.md	9505
 docs/references/REFERENCE_REVIEW_LITT.md	2069
 docs/references/REFERENCE_REVIEW_POCOK.md	2155
-sample/README.md	3382
+sample/README.md	3708
 sample/common/.agents/skills/agentic-workflow/SKILL.md	3268
 sample/common/.agents/skills/learn-anything/SKILL.md	1793
 sample/common/.agents/skills/learn-anything/agents/openai.yaml	246

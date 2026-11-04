@@ -41,6 +41,33 @@ also does not claim to prove model compliance: it verifies packaging and
 preservation, while the behavioral scenario defines the fresh-session
 conformance review.
 
+## Post-v1.5: engineering practices extension
+
+Learning and collaboration guidance did not cover how code should be shaped. A large integration refactor (a separate application folded into a host product across a multi-branch stack), together with several months of recorded session takeaways, kept surfacing the same agent failures:
+
+- host policy leaked into reusable code;
+- modes were selected by null arguments or settable callbacks;
+- sibling classes copied lifecycle code;
+- mechanical renames were done by hand;
+- commit subjects drifted from their diffs, and fixup tails piled up;
+- "done" was claimed without proof at the boundary that changed.
+
+Capable models already know SOLID, DRY, and clean-code vocabulary. Restating those added context but did not change behavior.
+
+> **Design takeaway:** A practice changes agent behavior only when it is executable — a trigger that says when it applies, an action that removes judgment from the outcome, and a check a reviewer or script can run.
+
+- **Optional extension, not common guidance.** The rules are opinionated about code shape and do not apply to learning-only or non-code use. The installer gained comma-separated extensions, so this composes with `regulatory` instead of competing for one slot.
+- **Two layers.**
+  - `ENGINEERING.md` keeps seven always-read rules up front. Secondary smells, diagnostic harnesses, and rationale sit in `<details>`.
+  - The `engineering-practices` skill holds the procedures (structure decision, scripted mechanics, commit curation, handoff, slop review) and is loaded only when a rule fires.
+- **Language-neutral wording.** Rules name typed options, injected interfaces, and helper modules instead of one platform's APIs. Teams map them to their idioms.
+- **Excluded:**
+  - repository-specific build commands, ticket formats, and language-version limits (they belong in that repository's own instructions);
+  - generic advice models already follow (small diffs, write tests, avoid secrets).
+- **Retirement.** The "Why these" block tells maintainers to delete a rule once models follow it unprompted.
+
+The same subset — one concern per commit with a matching subject, structure and dependency direction before internals, named unverified boundaries — is suitable for injection into deterministic agent-wrapping tools, where it can be validated rather than merely requested.
+
 ## v1.5: optional LearningVault storage
 
 The global install introduced in 1.4 deliberately left repository state in

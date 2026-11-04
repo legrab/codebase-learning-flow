@@ -175,6 +175,7 @@ committing or adding any remote manually.
 | `minimal` | daily use, smallest context surface |
 | `full` | deliberate onboarding and deeper repository learning |
 | `regulatory` | optional additive risk and traceability guidance |
+| `engineering` | optional checkable coding practices (structure, configuration, scripts, commits, handoff) |
 | `update` | refresh framework-owned content while preserving repository-authored state |
 | `merge` | add missing content without replacing existing content |
 | `replace` | replace framework-managed directories and skills |
@@ -182,6 +183,7 @@ committing or adding any remote manually.
 ```sh
 ./scripts/install.sh --profile full
 ./scripts/install.sh --profile full --extension regulatory
+./scripts/install.sh --profile minimal --extension regulatory,engineering
 ./scripts/install.sh --mode update --profile full
 ```
 
@@ -249,7 +251,10 @@ When relevant:
 
 Both use the same common educational constitution and agentic layer.
 
-The only current extension is `regulatory`. It adds traceability, validation, risk management, audit trails, change control, and short standards orientation. It does not turn ordinary work into a compliance procedure.
+Extensions are independent and can be combined with a comma-separated list.
+
+- `regulatory` adds traceability, validation, risk management, audit trails, change control, and short standards orientation. It does not turn ordinary work into a compliance procedure.
+- `engineering` adds `learning-flow/ENGINEERING.md` and the `engineering-practices` skill: seven trigger → action → check rules for structure before internals, decisions down and configuration up, typed options over subclasses/callbacks/strings, scripts over manual precision, curated commits, machine-checkable completion, and characterization before change. It is a determinism aid for coding, not a style guide or a second workflow.
 
 ## Private continuity
 
@@ -316,6 +321,7 @@ sample/common/
 sample/profiles/minimal/
 sample/profiles/full/
 sample/extensions/regulatory/
+sample/extensions/engineering/
 sample/root/
 ```
 
