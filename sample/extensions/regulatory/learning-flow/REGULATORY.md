@@ -21,4 +21,4 @@ Traceability, validation, and risk records exist to support the accountable huma
 
 ## Removing this extension
 
-Re-run the installer with `--extension none` (`sh`/`bat`) or `-Extension None` (`ps1`) in `update` or `replace` mode. `merge` mode never removes installed content.
+Re-run the installer with this extension omitted from the comma-separated `--extension` / `-Extension` set (or select `none`) in `update` or `replace` mode. `merge` mode never removes installed content.

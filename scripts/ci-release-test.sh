@@ -63,6 +63,63 @@ run_install "full, regulatory extension" "$WORK_ROOT/full-regulatory" --profile 
 [ -d "$WORK_ROOT/full-regulatory/.agents/skills/regulatory-knowledge" ] || fail "regulatory extension did not install regulatory-knowledge skill"
 echo "OK: full profile with regulatory extension installs"
 
+run_install "both extensions" "$WORK_ROOT/both-extensions" --profile minimal --extension Regulatory,engineering,regulatory
+[ -f "$WORK_ROOT/both-extensions/learning-flow/REGULATORY.md" ] || fail "regulatory extension file is missing"
+[ -f "$WORK_ROOT/both-extensions/learning-flow/ENGINEERING.md" ] || fail "engineering extension file is missing"
+[ -f "$WORK_ROOT/both-extensions/.agents/skills/regulatory-knowledge/SKILL.md" ] || fail "regulatory skill is missing"
+[ -f "$WORK_ROOT/both-extensions/.agents/skills/engineering-practices/SKILL.md" ] || fail "engineering skill is missing"
+[ -f "$WORK_ROOT/both-extensions/learning-flow/.extensions/engineering/managed-files" ] || fail "engineering bookkeeping manifest is missing"
+[ -f "$WORK_ROOT/both-extensions/learning-flow/.extensions/regulatory/managed-skills" ] || fail "regulatory skill manifest is missing"
+printf '%s\n' RETIRED.md >> "$WORK_ROOT/both-extensions/learning-flow/.extensions/engineering/managed-files"
+printf '%s\n' retired-practice >> "$WORK_ROOT/both-extensions/learning-flow/.extensions/engineering/managed-skills"
+printf '%s\n' obsolete > "$WORK_ROOT/both-extensions/learning-flow/RETIRED.md"
+mkdir -p "$WORK_ROOT/both-extensions/.agents/skills/retired-practice"
+printf '%s\n' obsolete > "$WORK_ROOT/both-extensions/.agents/skills/retired-practice/SKILL.md"
+run_install "retire dropped extension content" "$WORK_ROOT/both-extensions" --mode update --extension engineering,regulatory
+[ ! -e "$WORK_ROOT/both-extensions/learning-flow/RETIRED.md" ] || fail "retired extension file remains after update"
+[ ! -e "$WORK_ROOT/both-extensions/.agents/skills/retired-practice" ] || fail "retired extension skill remains after update"
+echo "OK: multiple extensions install normalized, and dropped managed files/skills retire"
+
+run_install "add engineering during update" "$WORK_ROOT/full-regulatory" --mode update --extension engineering,regulatory
+[ -f "$WORK_ROOT/full-regulatory/learning-flow/REGULATORY.md" ] || fail "regulatory extension was lost during update"
+[ -f "$WORK_ROOT/full-regulatory/learning-flow/ENGINEERING.md" ] || fail "engineering was not added during update"
+[ -d "$WORK_ROOT/full-regulatory/.agents/skills/engineering-practices" ] || fail "engineering skill was not added during update"
+run_install "remove engineering during update" "$WORK_ROOT/full-regulatory" --mode update --extension regulatory
+[ -f "$WORK_ROOT/full-regulatory/learning-flow/REGULATORY.md" ] || fail "retaining regulatory extension failed"
+[ ! -e "$WORK_ROOT/full-regulatory/learning-flow/ENGINEERING.md" ] || fail "removed engineering file remains"
+[ ! -e "$WORK_ROOT/full-regulatory/.agents/skills/engineering-practices" ] || fail "removed engineering skill remains"
+echo "OK: extensions add and retire independently during update"
+
+if (cd "$WORK_ROOT/full-regulatory" && sh "$INSTALL_SH" --package-file "$PACKAGE_PATH" --mode fail --extension none --skip-root-agents) 2>/dev/null; then
+    fail "fail mode unexpectedly removed an extension"
+fi
+[ -f "$WORK_ROOT/full-regulatory/learning-flow/REGULATORY.md" ] || fail "fail refusal changed installed extension files"
+if (cd "$WORK_ROOT/full-regulatory" && sh "$INSTALL_SH" --package-file "$PACKAGE_PATH" --mode merge --extension none --skip-root-agents) 2>/dev/null; then
+    fail "merge mode unexpectedly removed an extension"
+fi
+[ -f "$WORK_ROOT/full-regulatory/learning-flow/REGULATORY.md" ] || fail "merge refusal changed installed extension files"
+echo "OK: merge refuses extension removal"
+
+run_install "legacy extension migration" "$WORK_ROOT/legacy-regulatory" --profile minimal --extension regulatory
+rm -rf "$WORK_ROOT/legacy-regulatory/learning-flow/.extensions/regulatory"
+rmdir "$WORK_ROOT/legacy-regulatory/learning-flow/.extensions"
+printf '%s\n' regulatory > "$WORK_ROOT/legacy-regulatory/learning-flow/.extension-name"
+printf '%s\n' .extension-managed-files .extension-managed-skills .extension-name REGULATORY.md > "$WORK_ROOT/legacy-regulatory/learning-flow/.extension-managed-files"
+printf '%s\n' regulatory-knowledge > "$WORK_ROOT/legacy-regulatory/learning-flow/.extension-managed-skills"
+run_install "update legacy extension layout" "$WORK_ROOT/legacy-regulatory" --mode update --extension auto
+[ ! -e "$WORK_ROOT/legacy-regulatory/learning-flow/.extension-name" ] || fail "legacy marker was not retired"
+[ ! -e "$WORK_ROOT/legacy-regulatory/learning-flow/.extension-managed-files" ] || fail "legacy file manifest was not retired"
+[ ! -e "$WORK_ROOT/legacy-regulatory/learning-flow/.extension-managed-skills" ] || fail "legacy skill manifest was not retired"
+[ -f "$WORK_ROOT/legacy-regulatory/learning-flow/REGULATORY.md" ] || fail "legacy migration lost REGULATORY.md"
+[ -f "$WORK_ROOT/legacy-regulatory/.agents/skills/regulatory-knowledge/SKILL.md" ] || fail "legacy migration lost regulatory-knowledge"
+echo "OK: legacy regulatory marker migrates to the extension directory layout"
+
+if (cd "$WORK_ROOT" && sh "$INSTALL_SH" --package-file "$PACKAGE_PATH" --target "$WORK_ROOT/unknown-extension" --extension not-known --skip-root-agents) 2>/dev/null; then
+    fail "unknown extension unexpectedly succeeded"
+fi
+[ ! -e "$WORK_ROOT/unknown-extension" ] || fail "unknown extension created target content before validation"
+echo "OK: unknown extension is rejected before target writes"
+
 # --- Update behavior: a second install over an existing one is non-destructive
 run_install "update over existing minimal install" "$WORK_ROOT/minimal" --mode update
 [ -d "$WORK_ROOT/minimal/.agents/skills" ] || fail "update mode removed .agents/skills"

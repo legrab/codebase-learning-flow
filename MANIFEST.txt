@@ -71,10 +71,9 @@ sample/extensions/regulatory/.agents/skills/regulatory-knowledge/knowledge/regul
 sample/extensions/regulatory/.agents/skills/regulatory-knowledge/knowledge/regulatory/risk-management.md	1873
 sample/extensions/regulatory/.agents/skills/regulatory-knowledge/knowledge/regulatory/traceability.md	1871
 sample/extensions/regulatory/.agents/skills/regulatory-knowledge/knowledge/regulatory/validation.md	1609
-sample/extensions/regulatory/learning-flow/.extension-managed-files	81
-sample/extensions/regulatory/learning-flow/.extension-managed-skills	21
-sample/extensions/regulatory/learning-flow/.extension-name	11
-sample/extensions/regulatory/learning-flow/REGULATORY.md	1827
+sample/extensions/regulatory/learning-flow/.extensions/regulatory/managed-files	89
+sample/extensions/regulatory/learning-flow/.extensions/regulatory/managed-skills	21
+sample/extensions/regulatory/learning-flow/REGULATORY.md	1866
 sample/profiles/full/.agents/skills/change-explainer/SKILL.md	1345
 sample/profiles/full/.agents/skills/change-explainer/templates/change-explainer.md	353
 sample/profiles/full/.agents/skills/learning-bootstrap/SKILL.md	1786
@@ -102,10 +101,10 @@ sample/root/AGENTS.pointer.md	712
 sample/vault/.gitignore	32
 sample/vault/AGENTS.md	1580
 sample/vault/README.md	1369
-scripts/README.md	13273
+scripts/README.md	13653
 scripts/install.bat	1477
-scripts/install.ps1	61382
-scripts/install.sh	51884
+scripts/install.ps1	67229
+scripts/install.sh	57043
 scripts/register-vault.ps1	21228
 scripts/register-vault.sh	16299
 skill-evals/README.md	1914

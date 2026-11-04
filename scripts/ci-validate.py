@@ -76,12 +76,28 @@ FILE_MANIFESTS = (
     ".repository-files",
     ".extension-managed-files",
     ".extension-repository-files",
+    "managed-files",
 )
 
 SKILL_MANIFESTS = (
     ".managed-skills",
     ".extension-managed-skills",
+    "managed-skills",
 )
+
+
+def is_extension_manifest(path):
+    return (
+        path.name in {"managed-files", "managed-skills"}
+        and path.parent.parent.name == ".extensions"
+        and path.parent.parent.parent.name == "learning-flow"
+    )
+
+
+def manifest_component(path):
+    if is_extension_manifest(path):
+        return path.parent.parent.parent
+    return path.parent
 
 
 def manifest_entries(path):
@@ -97,15 +113,16 @@ def manifest_entries(path):
 
 def check_managed():
     for path in repo_files():
-        if path.name in FILE_MANIFESTS:
+        if path.name in FILE_MANIFESTS and (path.name != "managed-files" or is_extension_manifest(path)):
+            component = manifest_component(path)
             for entry in manifest_entries(path):
-                if not (path.parent / entry).is_file():
+                if not (component / entry).is_file():
                     fail(
                         f"{path.relative_to(ROOT)} "
                         f"references missing file {entry!r}"
                     )
 
-        elif path.name in SKILL_MANIFESTS:
+        elif path.name in SKILL_MANIFESTS and (path.name != "managed-skills" or is_extension_manifest(path)):
             for name in manifest_entries(path):
                 if not re.fullmatch(r"[A-Za-z0-9.\_-]+", name):
                     fail(
@@ -123,18 +140,18 @@ def check_install_scope_classification():
     silently ship to whichever root the payload happened to be copied into.
     """
     for path in repo_files():
-        if path.name not in (".managed-files", ".extension-managed-files"):
+        is_extension_files = path.name == "managed-files" and is_extension_manifest(path)
+        if path.name not in (".managed-files", ".extension-managed-files") and not is_extension_files:
             continue
 
-        component = path.parent
+        component = manifest_component(path)
         repository_manifest = (
-            ".repository-files"
-            if path.name == ".managed-files"
-            else ".extension-repository-files"
+            None if is_extension_files else
+            (".repository-files" if path.name == ".managed-files" else ".extension-repository-files")
         )
 
         managed = set(manifest_entries(path))
-        authored = set(manifest_entries(component / repository_manifest))
+        authored = set(manifest_entries(component / repository_manifest)) if repository_manifest else set()
 
         overlap = sorted(managed & authored)
         if overlap:
@@ -155,6 +172,40 @@ def check_install_scope_classification():
                     f"neither {path.name} nor {repository_manifest}; every "
                     f"installable file needs a declared install scope"
                 )
+
+
+def check_extensions():
+    extensions_root = ROOT / "sample" / "extensions"
+    for extension in sorted(path for path in extensions_root.iterdir() if path.is_dir()):
+        name = extension.name
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name):
+            fail(f"Unsafe extension name: {name!r}")
+        learning = extension / "learning-flow"
+        files_manifest = learning / ".extensions" / name / "managed-files"
+        skills_manifest = learning / ".extensions" / name / "managed-skills"
+        if not files_manifest.is_file() or not skills_manifest.is_file():
+            fail(f"Extension {name!r} is missing its per-extension manifests")
+        required_managed_files = {
+            f".extensions/{name}/managed-files",
+            f".extensions/{name}/managed-skills",
+        }
+        if not required_managed_files.issubset(set(manifest_entries(files_manifest))):
+            fail(f"Extension {name!r} must manage both of its bookkeeping manifests")
+        extension_skills = extension / ".agents" / "skills"
+        for skill in manifest_entries(skills_manifest):
+            if not (extension_skills / skill / "SKILL.md").is_file():
+                fail(f"Extension {name!r} references missing skill {skill!r}")
+
+    manifest_paths = {
+        line.rsplit("\t", 1)[0]
+        for line in (ROOT / "MANIFEST.txt").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    }
+    for path in extensions_root.rglob("*"):
+        if path.is_file():
+            relative = path.relative_to(ROOT).as_posix()
+            if relative not in manifest_paths:
+                fail(f"Extension file is missing from MANIFEST.txt: {relative}")
 
 
 def check_markdown_links():
@@ -219,6 +270,7 @@ for check in (
     check_skill_structure,
     check_managed,
     check_install_scope_classification,
+    check_extensions,
     check_markdown_links,
     check_zip_paths,
 ):

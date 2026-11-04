@@ -20,7 +20,6 @@ param(
     [string]$Scope = "Repository",
     [ValidateSet("Auto", "Minimal", "Full")]
     [string]$Profile = "Auto",
-    [ValidateSet("Auto", "None", "Regulatory")]
     [string]$Extension = "Auto",
     [ValidateSet("Fail", "Merge", "Update", "Replace")]
     [string]$Mode = "Fail",
@@ -301,14 +300,43 @@ function Get-InstalledProfile([string]$LearningPath) {
     return $null
 }
 
-function Get-InstalledExtension([string]$LearningPath) {
-    $extensionFile = Join-Path $LearningPath ".extension-name"
-    if (Test-Path -LiteralPath $extensionFile -PathType Leaf) {
-        $value = (Get-Content -LiteralPath $extensionFile -TotalCount 1).Trim().ToLowerInvariant()
-        if ($value -in @("regulatory")) { return $value }
-        throw "Invalid installed extension marker: $value"
+function Normalize-ExtensionSet([string]$Value) {
+    $names = @($Value.Split(',') | ForEach-Object { $_.Trim().ToLowerInvariant() })
+    if ($names.Count -eq 0 -or @($names | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count -gt 0) {
+        throw "Extension list must contain comma-separated names without empty entries."
     }
-    return $null
+    foreach ($name in $names) {
+        if ($name -notmatch '^[a-z0-9][a-z0-9._-]*$') { throw "Invalid extension name: $name" }
+    }
+    return (@($names | Sort-Object -Unique) -join ',')
+}
+
+function Get-ExtensionNames([string]$Value) {
+    if ([string]::IsNullOrWhiteSpace($Value)) { return @() }
+    return @($Value.Split(',') | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+}
+
+function Get-InstalledExtensions([string]$LearningPath) {
+    $extensionsRoot = Join-Path $LearningPath ".extensions"
+    if (Test-Path -LiteralPath $extensionsRoot -PathType Container) {
+        $names = @(Get-ChildItem -LiteralPath $extensionsRoot -Directory -Force | ForEach-Object { $_.Name.ToLowerInvariant() })
+        if ($names.Count -gt 0) { return (@($names | Sort-Object -Unique) -join ',') }
+    }
+    $legacyMarker = Join-Path $LearningPath ".extension-name"
+    if (Test-Path -LiteralPath $legacyMarker -PathType Leaf) {
+        $value = (Get-Content -LiteralPath $legacyMarker -TotalCount 1).Trim().ToLowerInvariant()
+        if (-not [string]::IsNullOrWhiteSpace($value)) { return Normalize-ExtensionSet $value }
+    }
+    return ""
+}
+
+function Assert-KnownExtensions([string]$ExtensionSet, [string[]]$KnownExtensions) {
+    foreach ($name in Get-ExtensionNames $ExtensionSet) {
+        if ($name -notin $KnownExtensions) {
+            $known = if ($KnownExtensions.Count -gt 0) { $KnownExtensions -join ', ' } else { "none" }
+            throw "Unknown extension '$name'. Known extensions: $known."
+        }
+    }
 }
 
 function Copy-MissingTree([string]$Source, [string]$Destination) {
@@ -468,14 +496,7 @@ function Install-ManagedComponent(
 # works. Scope conversion reuses it for the profile's own managed files.
 function Remove-ManifestFiles([string]$Destination, [string]$PreviousManifestPath) {
     if (-not (Test-Path -LiteralPath $PreviousManifestPath -PathType Leaf)) { return 0 }
-    $emptyManifest = Join-Path ([System.IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString("N") + ".txt")
-    New-Item -ItemType File -Path $emptyManifest -Force | Out-Null
-    try {
-        return Remove-RetiredManagedFiles -Destination $Destination -PreviousManifestPath $PreviousManifestPath -CurrentManifestPath $emptyManifest
-    }
-    finally {
-        Remove-Item -LiteralPath $emptyManifest -Force -ErrorAction SilentlyContinue
-    }
+    return Remove-RetiredManagedFiles -Destination $Destination -PreviousManifestPath $PreviousManifestPath -CurrentManifestPath $null
 }
 
 function Remove-RetiredManagedFiles([string]$Destination, [string]$PreviousManifestPath, [string]$CurrentManifestPath) {
@@ -484,10 +505,13 @@ function Remove-RetiredManagedFiles([string]$Destination, [string]$PreviousManif
     $destinationPath = [System.IO.Path]::GetFullPath($Destination).TrimEnd([char[]]@('\', '/'))
     $destinationRoot = $destinationPath + [System.IO.Path]::DirectorySeparatorChar
     $current = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    foreach ($rawLine in Get-Content -LiteralPath $CurrentManifestPath) {
-        $relative = $rawLine.Trim()
-        if (-not [string]::IsNullOrWhiteSpace($relative) -and -not $relative.StartsWith('#')) {
-            $null = $current.Add($relative.Replace('\', '/'))
+    if (-not [string]::IsNullOrWhiteSpace($CurrentManifestPath) -and
+        (Test-Path -LiteralPath $CurrentManifestPath -PathType Leaf)) {
+        foreach ($rawLine in Get-Content -LiteralPath $CurrentManifestPath) {
+            $relative = $rawLine.Trim()
+            if (-not [string]::IsNullOrWhiteSpace($relative) -and -not $relative.StartsWith('#')) {
+                $null = $current.Add($relative.Replace('\', '/'))
+            }
         }
     }
 
@@ -600,7 +624,13 @@ function Install-ExtensionOverlay(
         Write-Step "Copied $($result.Copied) files and preserved $($result.Skipped) existing files"
     }
     else {
-        $previousManagedFiles = Join-Path $Destination ".extension-managed-files"
+        $sourceRoot = [System.IO.Path]::GetFullPath($Source).TrimEnd([char[]]@('\', '/')) + [System.IO.Path]::DirectorySeparatorChar
+        $manifestPath = [System.IO.Path]::GetFullPath($ManagedFiles)
+        if (-not $manifestPath.StartsWith($sourceRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "Extension manifest escaped expected source root: $ManagedFiles"
+        }
+        $relativeManifest = $manifestPath.Substring($sourceRoot.Length)
+        $previousManagedFiles = Join-Path $Destination $relativeManifest
         $retired = Remove-RetiredManagedFiles -Destination $Destination -PreviousManifestPath $previousManagedFiles -CurrentManifestPath $ManagedFiles
         if ($retired -gt 0) { Write-Step "Removed $retired retired managed files from $Name" }
         Write-Step "Adding missing $Name files"
@@ -801,9 +831,6 @@ if (-not $SkipSelfRefresh) {
 }
 
 $resolvedTarget = [System.IO.Path]::GetFullPath($TargetPath)
-if (-not (Test-Path -LiteralPath $resolvedTarget)) {
-    New-Item -ItemType Directory -Path $resolvedTarget -Force | Out-Null
-}
 
 $targetAgentic = Join-Path $resolvedTarget "agentic-flow"
 $targetLearning = Join-Path $resolvedTarget "learning-flow"
@@ -857,8 +884,7 @@ $globalExtension = ""
 if ((Read-MarkerField -MarkerPath $globalMarker -Field "scope") -eq "global") {
     $globalVersion = Read-MarkerField -MarkerPath $globalMarker -Field "version"
     $globalProfile = Get-InstalledProfile $globalLearning
-    $globalExtension = Get-InstalledExtension $globalLearning
-    if ([string]::IsNullOrWhiteSpace($globalExtension)) { $globalExtension = "none" }
+    $globalExtension = Get-InstalledExtensions $globalLearning
 }
 elseif ($scopeName -eq "linked") {
     throw "-Scope Linked requires a global installation at $globalRoot. Run the installer once with -Scope Global first."
@@ -875,10 +901,14 @@ if ($scopeName -eq "linked") {
         throw "The global installation uses the '$globalProfile' profile. A linked repository cannot select '$($Profile.ToLowerInvariant())'; change the global installation instead."
     }
     $Profile = $globalProfile
-    if ($Extension -ne "Auto" -and $Extension.ToLowerInvariant() -ne $globalExtension) {
-        throw "The global installation uses extension '$globalExtension'. A linked repository cannot select '$($Extension.ToLowerInvariant())'; change the global installation instead."
+    if ($Extension -ne "Auto") {
+        $explicitExtensionSet = if ($Extension -eq "None") { "" } else { Normalize-ExtensionSet $Extension }
+        if ($explicitExtensionSet -ne $globalExtension) {
+            $shownGlobal = if ([string]::IsNullOrWhiteSpace($globalExtension)) { "none" } else { $globalExtension }
+            throw "The global installation uses extensions '$shownGlobal'. A linked repository cannot select '$explicitExtensionSet'; change the global installation instead."
+        }
     }
-    $Extension = $globalExtension
+    $Extension = if ([string]::IsNullOrWhiteSpace($globalExtension)) { "None" } else { $globalExtension }
 }
 elseif ($installedScope -eq "linked") {
     # A linked repository carries no profile or extension marker of its own, so
@@ -909,25 +939,17 @@ if (-not [string]::IsNullOrWhiteSpace($installedProfile) -and $installedProfile 
     }
 }
 
-# Extensions are an additive dimension orthogonal to profile (e.g. -Extension
-# Regulatory), tracked by a marker file the same way profile is.
-$installedExtension = Get-InstalledExtension $targetLearning
+# Extension sets are normalized so order and duplicate names do not affect markers or comparisons.
+$installedExtensions = Get-InstalledExtensions $targetLearning
 $requestedExtension = $Extension.ToLowerInvariant()
-$selectedExtension = if ($requestedExtension -eq "auto") {
-    if ([string]::IsNullOrWhiteSpace($installedExtension)) { "none" } else { $installedExtension }
-} else { $requestedExtension }
-
-if (-not [string]::IsNullOrWhiteSpace($installedExtension) -and $installedExtension -ne $selectedExtension -and $selectedExtension -eq "none") {
-    if ($Mode -eq "Update" -or $Mode -eq "Replace") {
-        Write-Step "Removing $installedExtension extension"
-    }
-    else {
-        throw "Extension change $installedExtension -> none is not supported in mode '$Mode'. Use Update or Replace."
-    }
+if ($requestedExtension -eq "auto") {
+    $selectedExtensions = $installedExtensions
 }
-
-if ($Mode -eq "Update" -and -not (Test-Path -LiteralPath $targetLearning -PathType Container)) {
-    throw "$targetLearning does not exist. Use -Mode Fail or -Mode Merge for a new installation."
+elseif ($requestedExtension -eq "none") {
+    $selectedExtensions = ""
+}
+else {
+    $selectedExtensions = Normalize-ExtensionSet $requestedExtension
 }
 
 $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("codebase-learning-flow-" + [Guid]::NewGuid().ToString("N"))
@@ -1001,11 +1023,31 @@ try {
     $sourceVaultPowerShell = Join-Path $archiveRoot "scripts/register-vault.ps1"
     $sourceVaultShell = Join-Path $archiveRoot "scripts/register-vault.sh"
 
-    $sourceExtension = Join-Path $archiveRoot "sample/extensions/regulatory"
-    $sourceExtensionLearning = Join-Path $sourceExtension "learning-flow"
-    $sourceExtensionSkills = Join-Path $sourceExtension ".agents/skills"
-    $sourceExtensionManagedFiles = Join-Path $sourceExtensionLearning ".extension-managed-files"
-    $sourceExtensionManagedSkills = Join-Path $sourceExtensionLearning ".extension-managed-skills"
+    $sourceExtensionsRoot = Join-Path $archiveRoot "sample/extensions"
+    $knownExtensions = @(
+        Get-ChildItem -LiteralPath $sourceExtensionsRoot -Directory | ForEach-Object { $_.Name.ToLowerInvariant() } |
+            Sort-Object -Unique
+    )
+    foreach ($name in $knownExtensions) {
+        if ($name -notmatch '^[a-z0-9][a-z0-9._-]*$') { throw "Unsafe extension directory name: $name" }
+    }
+    Assert-KnownExtensions -ExtensionSet $installedExtensions -KnownExtensions $knownExtensions
+    Assert-KnownExtensions -ExtensionSet $selectedExtensions -KnownExtensions $knownExtensions
+
+foreach ($name in Get-ExtensionNames $installedExtensions) {
+    if ($name -notin (Get-ExtensionNames $selectedExtensions)) {
+        if ($Mode -eq "Update" -or $Mode -eq "Replace") {
+            Write-Step "Removing $name extension"
+        }
+        else {
+            throw "Removing extension '$name' is not supported in mode '$Mode'. Use Update or Replace."
+        }
+    }
+}
+
+if ($Mode -eq "Update" -and -not (Test-Path -LiteralPath $targetLearning -PathType Container)) {
+    throw "$targetLearning does not exist. Use -Mode Fail or -Mode Merge for a new installation."
+}
 
     foreach ($requiredDirectory in @($sourceAgentic, $sourceLearning)) {
         if (-not (Test-Path -LiteralPath $requiredDirectory -PathType Container)) {
@@ -1041,17 +1083,24 @@ try {
             throw "Profile skill directory is missing."
         }
     }
-    if ($selectedExtension -eq "regulatory") {
-        if (-not (Test-Path -LiteralPath $sourceExtensionLearning -PathType Container)) {
-            throw "Required extension directory is missing: $sourceExtensionLearning"
+    foreach ($extensionName in Get-ExtensionNames $selectedExtensions) {
+        $extensionRoot = Join-Path $sourceExtensionsRoot $extensionName
+        $extensionLearning = Join-Path $extensionRoot "learning-flow"
+        $extensionSkills = Join-Path $extensionRoot ".agents/skills"
+        $extensionFilesManifest = Join-Path $extensionLearning ".extensions/$extensionName/managed-files"
+        $extensionSkillsManifest = Join-Path $extensionLearning ".extensions/$extensionName/managed-skills"
+        if (-not (Test-Path -LiteralPath $extensionLearning -PathType Container)) {
+            throw "Required extension directory is missing: $extensionLearning"
         }
-        foreach ($requiredFile in @($sourceExtensionManagedFiles, $sourceExtensionManagedSkills)) {
+        foreach ($requiredFile in @($extensionFilesManifest, $extensionSkillsManifest)) {
             if (-not (Test-Path -LiteralPath $requiredFile -PathType Leaf)) {
                 throw "Required extension manifest is missing: $requiredFile"
             }
         }
-        if (-not $SkipSkills) {
-            if (-not (Test-Path -LiteralPath $sourceExtensionSkills -PathType Container)) { throw "Extension skill directory is missing." }
+        $extensionSkillNames = @(Get-ManagedSkillNames $extensionSkillsManifest)
+        if (-not $SkipSkills -and $extensionSkillNames.Count -gt 0 -and
+            -not (Test-Path -LiteralPath $extensionSkills -PathType Container)) {
+            throw "Extension skill directory is missing: $extensionSkills"
         }
     }
 
@@ -1064,13 +1113,25 @@ try {
                 Get-ManagedSkillNames $sourceAgenticManagedSkills
                 Get-ManagedSkillNames $sourceLearningManagedSkills
             )
-            if ($selectedExtension -eq "regulatory") {
-                $allNames += Get-ManagedSkillNames $sourceExtensionManagedSkills
+            foreach ($extensionName in Get-ExtensionNames $selectedExtensions) {
+                $extensionManifest = Join-Path $sourceExtensionsRoot "$extensionName/learning-flow/.extensions/$extensionName/managed-skills"
+                $allNames += Get-ManagedSkillNames $extensionManifest
             }
             $conflicts = @($allNames | Where-Object { Test-Path -LiteralPath (Join-Path $targetSkills $_) })
             if ($conflicts.Count -gt 0) {
                 throw "Managed skill folders already exist: $($conflicts -join ', '). Use Merge, Update, Replace, or -SkipSkills."
             }
+        }
+    }
+
+    if (-not (Test-Path -LiteralPath $resolvedTarget -PathType Container)) {
+        New-Item -ItemType Directory -Path $resolvedTarget -Force | Out-Null
+    }
+
+    if (-not $SkipSkills -and $scopeName -ne "linked" -and $Mode -in @("Update", "Replace")) {
+        Remove-ManagedSkills -ManifestPath (Join-Path $targetLearning ".extension-managed-skills") -TargetSkills $targetSkills
+        foreach ($extensionName in Get-ExtensionNames $installedExtensions) {
+            Remove-ManagedSkills -ManifestPath (Join-Path $targetLearning ".extensions/$extensionName/managed-skills") -TargetSkills $targetSkills
         }
     }
 
@@ -1080,7 +1141,18 @@ try {
         # without overwriting in every mode: there is no framework content here
         # for Update or Replace to refresh.
         if ($installedScope -eq "repository") {
+            if (-not $SkipSkills) {
+                Remove-ManagedSkills -ManifestPath (Join-Path $targetLearning ".extension-managed-skills") -TargetSkills $targetSkills
+                foreach ($extensionName in Get-ExtensionNames $installedExtensions) {
+                    Remove-ManagedSkills -ManifestPath (Join-Path $targetLearning ".extensions/$extensionName/managed-skills") -TargetSkills $targetSkills
+                }
+            }
+            foreach ($extensionName in Get-ExtensionNames $installedExtensions) {
+                Remove-ManifestFiles -Destination $targetLearning -PreviousManifestPath (Join-Path $targetLearning ".extensions/$extensionName/managed-files") | Out-Null
+            }
             Remove-ManifestFiles -Destination $targetLearning -PreviousManifestPath (Join-Path $targetLearning ".extension-managed-files") | Out-Null
+            Remove-Item -LiteralPath (Join-Path $targetLearning ".extension-managed-skills") -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath (Join-Path $targetLearning ".extension-name") -Force -ErrorAction SilentlyContinue
             Remove-ManifestFiles -Destination $targetAgentic -PreviousManifestPath (Join-Path $targetAgentic ".managed-files") | Out-Null
             Remove-ManifestFiles -Destination $targetLearning -PreviousManifestPath (Join-Path $targetLearning ".managed-files") | Out-Null
             Write-Step "Removed repository-scoped framework files now owned by $globalRoot"
@@ -1099,12 +1171,33 @@ try {
     }
 
     if ($scopeName -ne "linked") {
-        if ($selectedExtension -eq "regulatory") {
-            Install-ExtensionOverlay -Name "learning-flow/regulatory (extension)" -Source $sourceExtensionLearning -Destination $targetLearning -ManagedFiles $sourceExtensionManagedFiles -InstallMode $Mode
+        foreach ($extensionName in Get-ExtensionNames $selectedExtensions) {
+            $extensionRoot = Join-Path $sourceExtensionsRoot $extensionName
+            $extensionLearning = Join-Path $extensionRoot "learning-flow"
+            $extensionManifest = Join-Path $extensionLearning ".extensions/$extensionName/managed-files"
+            Install-ExtensionOverlay -Name "learning-flow/$extensionName (extension)" -Source $extensionLearning -Destination $targetLearning -ManagedFiles $extensionManifest -InstallMode $Mode
         }
-        elseif (-not [string]::IsNullOrWhiteSpace($installedExtension) -and ($Mode -eq "Update" -or $Mode -eq "Replace")) {
-            Remove-ManifestFiles -Destination $targetLearning -PreviousManifestPath (Join-Path $targetLearning ".extension-managed-files") | Out-Null
-            Write-Step "Removed $installedExtension extension"
+
+        if ($Mode -in @("Update", "Replace")) {
+            foreach ($extensionName in Get-ExtensionNames $installedExtensions) {
+                if ($extensionName -notin (Get-ExtensionNames $selectedExtensions)) {
+                    Remove-ManifestFiles -Destination $targetLearning -PreviousManifestPath (Join-Path $targetLearning ".extensions/$extensionName/managed-files") | Out-Null
+                    Write-Step "Removed $extensionName extension files"
+                }
+            }
+            $legacyFiles = Join-Path $targetLearning ".extension-managed-files"
+            if (Test-Path -LiteralPath $legacyFiles -PathType Leaf) {
+                $legacyName = if (Test-Path -LiteralPath (Join-Path $targetLearning ".extension-name") -PathType Leaf) { (Get-Content -LiteralPath (Join-Path $targetLearning ".extension-name") -TotalCount 1).Trim().ToLowerInvariant() } else { "" }
+                if ($legacyName -in (Get-ExtensionNames $selectedExtensions)) {
+                    $currentLegacyManifest = Join-Path $sourceExtensionsRoot "$legacyName/learning-flow/.extensions/$legacyName/managed-files"
+                    $null = Remove-RetiredManagedFiles -Destination $targetLearning -PreviousManifestPath $legacyFiles -CurrentManifestPath $currentLegacyManifest
+                }
+                else {
+                    Remove-ManifestFiles -Destination $targetLearning -PreviousManifestPath $legacyFiles | Out-Null
+                }
+            }
+            Remove-Item -LiteralPath (Join-Path $targetLearning ".extension-managed-skills") -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath (Join-Path $targetLearning ".extension-name") -Force -ErrorAction SilentlyContinue
         }
     }
 
@@ -1119,7 +1212,6 @@ try {
         Remove-ManagedSkills -ManifestPath $sourceAgenticManagedSkills -TargetSkills $targetSkills
         Remove-ManagedSkills -ManifestPath (Join-Path $archiveRoot "sample/profiles/minimal/learning-flow/.managed-skills") -TargetSkills $targetSkills
         Remove-ManagedSkills -ManifestPath (Join-Path $archiveRoot "sample/profiles/full/learning-flow/.managed-skills") -TargetSkills $targetSkills
-        Remove-ManagedSkills -ManifestPath $sourceExtensionManagedSkills -TargetSkills $targetSkills
     }
 
     if (-not $SkipSkills -and $scopeName -ne "linked") {
@@ -1129,8 +1221,7 @@ try {
             Remove-ManagedSkills -ManifestPath $sourceAgenticManagedSkills -TargetSkills $targetSkills
             Remove-ManagedSkills -ManifestPath (Join-Path $archiveRoot "sample/profiles/minimal/learning-flow/.managed-skills") -TargetSkills $targetSkills
             Remove-ManagedSkills -ManifestPath (Join-Path $archiveRoot "sample/profiles/full/learning-flow/.managed-skills") -TargetSkills $targetSkills
-            Remove-ManagedSkills -ManifestPath $sourceExtensionManagedSkills -TargetSkills $targetSkills
-        }
+            }
         elseif ($Mode -eq "Update") {
             Remove-ManagedSkills -ManifestPath $sourceAgenticManagedSkills -TargetSkills $targetSkills
             if (-not [string]::IsNullOrWhiteSpace($installedProfile)) {
@@ -1139,15 +1230,14 @@ try {
             if ($installedProfile -ne $selectedProfile) {
                 Remove-ManagedSkills -ManifestPath $sourceLearningManagedSkills -TargetSkills $targetSkills
             }
-            if ($installedExtension -eq "regulatory") {
-                Remove-ManagedSkills -ManifestPath $sourceExtensionManagedSkills -TargetSkills $targetSkills
-            }
         }
 
         Install-ManagedSkills -SourceSkills $sourceCommonSkills -ManifestPath $sourceAgenticManagedSkills -TargetSkills $targetSkills -InstallMode $Mode
         Install-ManagedSkills -SourceSkills $sourceProfileSkills -ManifestPath $sourceLearningManagedSkills -TargetSkills $targetSkills -InstallMode $Mode
-        if ($selectedExtension -eq "regulatory") {
-            Install-ManagedSkills -SourceSkills $sourceExtensionSkills -ManifestPath $sourceExtensionManagedSkills -TargetSkills $targetSkills -InstallMode $Mode
+        foreach ($extensionName in Get-ExtensionNames $selectedExtensions) {
+            $extensionRoot = Join-Path $sourceExtensionsRoot $extensionName
+            $extensionManifest = Join-Path $extensionRoot "learning-flow/.extensions/$extensionName/managed-skills"
+            Install-ManagedSkills -SourceSkills (Join-Path $extensionRoot ".agents/skills") -ManifestPath $extensionManifest -TargetSkills $targetSkills -InstallMode $Mode
         }
     }
 
@@ -1236,7 +1326,7 @@ try {
     }
     Write-Host "Scope: $scopeName ($resolvedTarget)"
 
-    Write-Step "Installation complete: scope=$scopeName profile=$selectedProfile extension=$selectedExtension mode=$($Mode.ToLowerInvariant()) root-agents=$($resolvedRootAgents.ToLowerInvariant())"
+    Write-Step "Installation complete: scope=$scopeName profile=$selectedProfile extension=$(if ([string]::IsNullOrWhiteSpace($selectedExtensions)) { "none" } else { $selectedExtensions }) mode=$($Mode.ToLowerInvariant()) root-agents=$($resolvedRootAgents.ToLowerInvariant())"
     Write-Host ""
     if ($scopeName -eq "global") {
         Write-Host "Next step:"
