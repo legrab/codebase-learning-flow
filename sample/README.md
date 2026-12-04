@@ -15,6 +15,7 @@ flowchart TB
     L --> P[private continuity in .local]
     N --> P
     Ext[extensions/regulatory] -.optional.-> L
+    Eng[extensions/engineering] -.optional.-> C
 ```
 
 ## Source layout
@@ -29,6 +30,7 @@ sample/common/local/learning-history.md
 sample/profiles/minimal/
 sample/profiles/full/
 sample/extensions/regulatory/
+sample/extensions/engineering/
 sample/root/
 ```
 
@@ -40,6 +42,7 @@ sample/root/
 | `learn-anything` | conversational learning without repository inspection |
 | `structured-change` | Explore/Design/Approve sequencing for one consequential change, any profile |
 | `extensions/regulatory` | optional, additive traceability/validation/risk-management knowledge |
+| `extensions/engineering` | optional, additive trigger → action → check coding practices |
 | `.local/` | private sessions, attempts, checks, progress, and follow-ups |
 
 Each component declares which of its files the framework owns and which the installing repository authors, in `.managed-files` and `.repository-files` respectively. That split is what lets `--scope global` install the first set once for every repository while `--scope linked` keeps the second set where it belongs.
@@ -64,7 +67,8 @@ Fresh installs default to the minimal profile. Existing installations retain the
 <summary>Extensions</summary>
 
 - `sample/extensions/regulatory/` layers `learning-flow/REGULATORY.md` and the `regulatory-knowledge` skill on top of either profile.
-- Extensions never change what a profile means and never appear unless requested via `--extension regulatory`.
+- `sample/extensions/engineering/` layers `learning-flow/ENGINEERING.md` and the `engineering-practices` skill on top of either profile.
+- Extensions never change what a profile means and never appear unless requested, e.g. `--extension regulatory,engineering`.
 - Fresh installs default to no extension. Existing installations retain their selection.
 - Removing an installed extension requires `update` or `replace` mode, the same restriction that applies to a destructive profile switch.
 

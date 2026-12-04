@@ -19,7 +19,7 @@ flowchart LR
     Sc --> P[Select profile]
     P --> C[Install common agentic flow]
     C --> L[Install learning profile]
-    L --> Ext[Install or remove regulatory extension]
+    L --> Ext[Install or remove selected extensions]
     Ext --> S[Install managed skills]
     S --> X[Initialize ignored .local]
     X --> R[Integrate or preserve root AGENTS]
@@ -80,7 +80,7 @@ Under `--scope repository`, all six; under `global`, only the framework-owned pa
 1. common `agentic-flow/`;
 2. common `agentic-workflow`, `learn-anything`, and `structured-change` skills unless skipped;
 3. the selected minimal or full `learning-flow/` profile and its managed skills;
-4. the `regulatory` extension's `learning-flow/REGULATORY.md` and `regulatory-knowledge` skill, only when `--extension regulatory` is selected;
+4. each selected extension's `learning-flow/` files and managed skills; `regulatory` adds `REGULATORY.md` and `regulatory-knowledge`, while `engineering` adds `ENGINEERING.md` and `engineering-practices`;
 5. an ignored repository-root `.local/` learning workspace;
 6. optional root `AGENTS.md` integration.
 
@@ -216,13 +216,22 @@ Minimal can upgrade to full in update mode. Full-to-minimal update is rejected b
 |---|---:|---|
 | `none` | yes | nothing |
 | `regulatory` | no | `regulatory-knowledge` skill and `learning-flow/REGULATORY.md` |
+| `engineering` | no | `engineering-practices` skill and `learning-flow/ENGINEERING.md` |
 
 ```text
---extension auto|none|regulatory
--Extension Auto|None|Regulatory
+--extension auto|none|NAME[,NAME...]
+-Extension Auto|None|Name[,Name...]
 ```
 
-Extensions are orthogonal to profile: `regulatory` installs the same way under `minimal` or `full`. `auto` (the default) keeps whatever is currently installed and defaults a fresh install to `none`. Adding the extension works in any mode; removing it (`regulatory` -> `none`) requires `update` or `replace`, for the same reason a destructive profile switch does: `merge` never removes content, and `fail` only ever targets an empty installation.
+Extensions are orthogonal to profile and can be combined in any order, for
+example `--extension regulatory,engineering`. Names are case-insensitive,
+normalized and de-duplicated. `auto` (the default) keeps the installed set and
+defaults a fresh installation to none. The installed set is recorded by the
+extension-specific directories under `learning-flow/.extensions/`; legacy
+single-extension markers are recognized and migrated during update/replace.
+Adding extensions works in every mode. Removing any installed extension,
+including switching to `none`, requires `update` or `replace`; `merge` and
+`fail` refuse removal because they never delete existing content.
 
 ## Framework modes
 

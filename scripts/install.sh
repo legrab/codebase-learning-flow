@@ -37,7 +37,7 @@ Options:
                                     linked adds only this repository's own learning state and uses
                                     an existing global installation for everything else
   --profile auto|minimal|full      Learning profile; auto keeps an existing profile and defaults new installs to minimal
-  --extension auto|none|regulatory Additive installation dimension; auto keeps an existing extension and defaults new installs to none
+  --extension auto|none|NAME[,NAME...] Additive extension set; auto keeps the installed set and defaults new installs to none
   --mode fail|merge|update|replace Existing-framework behavior
   --root-agents MODE               auto|integrate|initialize|preserve|skip
   --skip-root-agents               Alias for --root-agents skip
@@ -465,6 +465,55 @@ read_profile_file() {
     sed -n '1{s/[[:space:]]//g;p;}' "$profile_file" | tr 'A-Z' 'a-z'
 }
 
+normalize_extension_list() {
+    normalized="$(printf '%s\n' "$1" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr 'A-Z' 'a-z' | sort -u)"
+    [ -n "$normalized" ] || { echo "Extension list must contain at least one name." >&2; return 1; }
+    while IFS= read -r extension_name; do
+        case "$extension_name" in
+            ''|.|..|*[!a-z0-9._-]*) echo "Invalid extension name: $extension_name" >&2; return 1 ;;
+        esac
+    done <<EOF
+$normalized
+EOF
+    printf '%s\n' "$normalized" | paste -sd, -
+}
+
+installed_extension_set() {
+    learning_root="$1"
+    extensions_root="$learning_root/.extensions"
+    if [ -d "$extensions_root" ]; then
+        discovered=""
+        for extension_dir in "$extensions_root"/*; do
+            [ -d "$extension_dir" ] || continue
+            extension_name="$(basename "$extension_dir")"
+            [ -z "$discovered" ] || discovered="$discovered,"
+            discovered="$discovered$extension_name"
+        done
+        if [ -n "$discovered" ]; then normalize_extension_list "$discovered"; return; fi
+    fi
+    legacy_extension="$(read_profile_file "$learning_root/.extension-name")"
+    [ -z "$legacy_extension" ] || normalize_extension_list "$legacy_extension"
+}
+
+extension_names() {
+    [ -n "$1" ] || return 0
+    printf '%s\n' "$1" | tr ',' '\n'
+}
+
+validate_extension_set() {
+    extension_set="$1"
+    known_extensions="$2"
+    while IFS= read -r extension_name; do
+        [ -n "$extension_name" ] || continue
+        case ",$known_extensions," in
+            *",$extension_name,"*) ;;
+            *) echo "Unknown extension '$extension_name'. Known extensions: ${known_extensions:-none}." >&2; return 1 ;;
+        esac
+    done <<EOF
+$(extension_names "$extension_set")
+EOF
+}
+
 has_content() {
     directory="$1"
     [ -d "$directory" ] && [ -n "$(find "$directory" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null || true)" ]
@@ -704,7 +753,9 @@ install_extension_overlay() {
         log "Merging missing $component_name files"
         copy_missing_tree "$source_root" "$target_root"
     else
-        remove_retired_managed_files "$target_root" "$target_root/.extension-managed-files" "$managed_files"
+        relative_manifest="${managed_files#"$source_root"/}"
+        previous_manifest="$target_root/$relative_manifest"
+        remove_retired_managed_files "$target_root" "$previous_manifest" "$managed_files"
         log "Adding missing $component_name files"
         copy_missing_tree "$source_root" "$target_root"
         log "Updating framework-owned $component_name files"
@@ -874,7 +925,10 @@ done
 case "$MODE" in fail|merge|update|replace) ;; *) echo "Invalid mode: $MODE" >&2; exit 2 ;; esac
 case "$SCOPE" in repository|global|linked) ;; *) echo "Invalid scope: $SCOPE" >&2; exit 2 ;; esac
 case "$PROFILE" in auto|minimal|full) ;; *) echo "Invalid profile: $PROFILE" >&2; exit 2 ;; esac
-case "$EXTENSION" in auto|none|regulatory) ;; *) echo "Invalid extension: $EXTENSION" >&2; exit 2 ;; esac
+case "$EXTENSION" in
+    auto|none) ;;
+    *) EXTENSION="$(normalize_extension_list "$EXTENSION")" || exit 2 ;;
+esac
 case "$ROOT_AGENTS_MODE" in auto|integrate|initialize|preserve|skip) ;; *) echo "Invalid root agents mode: $ROOT_AGENTS_MODE" >&2; exit 2 ;; esac
 [ "$VAULT_REGISTER" != "true" ] || [ "$SCOPE" = "linked" ] || {
     echo "--vault-register requires --scope linked so framework files remain owned by the global installation." >&2
@@ -892,8 +946,7 @@ if [ "$SCOPE" = "global" ] && [ "$USER_SET_TARGET" = "false" ]; then
     TARGET_PATH="$GLOBAL_ROOT"
 fi
 
-mkdir -p "$TARGET_PATH"
-TARGET_PATH="$(cd "$TARGET_PATH" && pwd)"
+if [ -d "$TARGET_PATH" ]; then TARGET_PATH="$(cd "$TARGET_PATH" && pwd)"; fi
 TARGET_AGENTIC="$TARGET_PATH/agentic-flow"
 TARGET_LEARNING="$TARGET_PATH/learning-flow"
 if [ "$SCOPE" = "global" ]; then
@@ -945,7 +998,7 @@ GLOBAL_EXTENSION=""
 if [ "$(read_marker_field "$GLOBAL_MARKER" scope)" = "global" ]; then
     GLOBAL_VERSION="$(read_marker_field "$GLOBAL_MARKER" version)"
     GLOBAL_PROFILE="$(read_profile_file "$GLOBAL_LEARNING/.template-profile")"
-    GLOBAL_EXTENSION="$(read_profile_file "$GLOBAL_LEARNING/.extension-name")"
+    GLOBAL_EXTENSION="$(installed_extension_set "$GLOBAL_LEARNING")"
     [ -n "$GLOBAL_EXTENSION" ] || GLOBAL_EXTENSION="none"
 elif [ "$SCOPE" = "linked" ]; then
     echo "--scope linked requires a global installation at $GLOBAL_ROOT. Run the installer once with --scope global first." >&2
@@ -966,7 +1019,7 @@ if [ "$SCOPE" = "linked" ]; then
     fi
     PROFILE="$GLOBAL_PROFILE"
     if [ "$EXTENSION" != "auto" ] && [ "$EXTENSION" != "$GLOBAL_EXTENSION" ]; then
-        echo "The global installation uses extension '$GLOBAL_EXTENSION'. A linked repository cannot select '$EXTENSION'; change the global installation instead." >&2
+        echo "The global installation uses extensions '$GLOBAL_EXTENSION'. A linked repository cannot select '$EXTENSION'; change the global installation instead." >&2
         exit 1
     fi
     EXTENSION="$GLOBAL_EXTENSION"
@@ -1010,25 +1063,13 @@ fi
 
 # Extensions are an additive dimension orthogonal to profile (e.g. --extension
 # regulatory), tracked by a marker file the same way profile is.
-INSTALLED_EXTENSION="$(read_profile_file "$TARGET_LEARNING/.extension-name")"
-case "$INSTALLED_EXTENSION" in ''|regulatory) ;; *) echo "Invalid installed extension marker: $INSTALLED_EXTENSION" >&2; exit 1 ;; esac
-
+INSTALLED_EXTENSIONS="$(installed_extension_set "$TARGET_LEARNING")"
 if [ "$EXTENSION" = "auto" ]; then
-    if [ -n "$INSTALLED_EXTENSION" ]; then SELECTED_EXTENSION="$INSTALLED_EXTENSION"; else SELECTED_EXTENSION="none"; fi
+    SELECTED_EXTENSIONS="$INSTALLED_EXTENSIONS"
+elif [ "$EXTENSION" = "none" ]; then
+    SELECTED_EXTENSIONS=""
 else
-    SELECTED_EXTENSION="$EXTENSION"
-fi
-
-if [ -n "$INSTALLED_EXTENSION" ] && [ "$INSTALLED_EXTENSION" != "$SELECTED_EXTENSION" ] && [ "$SELECTED_EXTENSION" = "none" ]; then
-    case "$MODE" in
-        update|replace) log "Removing $INSTALLED_EXTENSION extension" ;;
-        *) echo "Extension change $INSTALLED_EXTENSION -> none is not supported in mode '$MODE'. Use update or replace." >&2; exit 1 ;;
-    esac
-fi
-
-if [ "$MODE" = "update" ] && [ ! -d "$TARGET_LEARNING" ]; then
-    echo "$TARGET_LEARNING does not exist. Use --mode fail or --mode merge for a new installation." >&2
-    exit 1
+    SELECTED_EXTENSIONS="$EXTENSION"
 fi
 
 TEMP_ROOT="$(mktemp -d 2>/dev/null || mktemp -d -t codebase-learning-flow)"
@@ -1097,11 +1138,6 @@ SOURCE_ROOT_POINTER="$ARCHIVE_ROOT/sample/root/AGENTS.pointer.md"
 SOURCE_VAULT="$ARCHIVE_ROOT/sample/vault"
 SOURCE_VAULT_POWERSHELL="$ARCHIVE_ROOT/scripts/register-vault.ps1"
 SOURCE_VAULT_SHELL="$ARCHIVE_ROOT/scripts/register-vault.sh"
-SOURCE_EXTENSION="$ARCHIVE_ROOT/sample/extensions/regulatory"
-SOURCE_EXTENSION_LEARNING="$SOURCE_EXTENSION/learning-flow"
-SOURCE_EXTENSION_SKILLS="$SOURCE_EXTENSION/.agents/skills"
-SOURCE_EXTENSION_MANAGED_FILES="$SOURCE_EXTENSION_LEARNING/.extension-managed-files"
-SOURCE_EXTENSION_MANAGED_SKILLS="$SOURCE_EXTENSION_LEARNING/.extension-managed-skills"
 
 for required in "$SOURCE_AGENTIC" "$SOURCE_LEARNING"; do
     [ -d "$required" ] || { echo "Required framework directory is missing: $required" >&2; exit 1; }
@@ -1124,15 +1160,51 @@ if [ "$SKIP_SKILLS" != "true" ] && [ "$SCOPE" != "linked" ]; then
         [ -d "$SOURCE_PROFILE_SKILLS" ] || { echo "Profile skill directory is missing." >&2; exit 1; }
     fi
 fi
-if [ "$SELECTED_EXTENSION" = "regulatory" ]; then
-    [ -d "$SOURCE_EXTENSION_LEARNING" ] || { echo "Required extension directory is missing: $SOURCE_EXTENSION_LEARNING" >&2; exit 1; }
-    for required in "$SOURCE_EXTENSION_MANAGED_FILES" "$SOURCE_EXTENSION_MANAGED_SKILLS"; do
+KNOWN_EXTENSIONS=""
+for extension_dir in "$ARCHIVE_ROOT/sample/extensions"/*; do
+    [ -d "$extension_dir" ] || continue
+    extension_name="$(basename "$extension_dir")"
+    [ -z "$KNOWN_EXTENSIONS" ] || KNOWN_EXTENSIONS="$KNOWN_EXTENSIONS,"
+    KNOWN_EXTENSIONS="$KNOWN_EXTENSIONS$extension_name"
+done
+KNOWN_EXTENSIONS="$(normalize_extension_list "$KNOWN_EXTENSIONS")"
+validate_extension_set "$KNOWN_EXTENSIONS" "$KNOWN_EXTENSIONS" || exit 1
+validate_extension_set "$INSTALLED_EXTENSIONS" "$KNOWN_EXTENSIONS" || exit 1
+validate_extension_set "$SELECTED_EXTENSIONS" "$KNOWN_EXTENSIONS" || exit 1
+
+for installed_extension in $(extension_names "$INSTALLED_EXTENSIONS"); do
+    case ",$SELECTED_EXTENSIONS," in
+        *",$installed_extension,"*) ;;
+        *)
+            case "$MODE" in
+                update|replace) log "Removing $installed_extension extension" ;;
+                *) echo "Removing extension '$installed_extension' is not supported in mode '$MODE'. Use update or replace." >&2; exit 1 ;;
+            esac
+            ;;
+    esac
+done
+
+if [ "$MODE" = "update" ] && [ ! -d "$TARGET_LEARNING" ]; then
+    echo "$TARGET_LEARNING does not exist. Use --mode fail or --mode merge for a new installation." >&2
+    exit 1
+fi
+
+for extension_name in $(extension_names "$SELECTED_EXTENSIONS"); do
+    extension_root="$ARCHIVE_ROOT/sample/extensions/$extension_name"
+    extension_learning="$extension_root/learning-flow"
+    extension_manifest="$extension_learning/.extensions/$extension_name/managed-files"
+    extension_skills_manifest="$extension_learning/.extensions/$extension_name/managed-skills"
+    [ -d "$extension_learning" ] || { echo "Required extension directory is missing: $extension_learning" >&2; exit 1; }
+    for required in "$extension_manifest" "$extension_skills_manifest"; do
         [ -f "$required" ] || { echo "Required extension manifest is missing: $required" >&2; exit 1; }
     done
     if [ "$SKIP_SKILLS" != "true" ]; then
-        [ -d "$SOURCE_EXTENSION_SKILLS" ] || { echo "Extension skill directory is missing." >&2; exit 1; }
+        extension_skills="$extension_root/.agents/skills"
+        if [ -s "$extension_skills_manifest" ]; then
+            [ -d "$extension_skills" ] || { echo "Extension skill directory is missing: $extension_skills" >&2; exit 1; }
+        fi
     fi
-fi
+done
 
 if [ "$MODE" = "fail" ]; then
     if has_content "$TARGET_AGENTIC" || has_content "$TARGET_LEARNING"; then
@@ -1150,19 +1222,40 @@ if [ "$MODE" = "fail" ]; then
                 fi
             done < "$manifest"
         done
-        if [ "$SELECTED_EXTENSION" = "regulatory" ]; then
+        for extension_name in $(extension_names "$SELECTED_EXTENSIONS"); do
+            extension_root="$ARCHIVE_ROOT/sample/extensions/$extension_name"
             while IFS= read -r skill_name || [ -n "$skill_name" ]; do
                 case "$skill_name" in ''|'#'*) continue ;; esac
                 if [ -e "$TARGET_SKILLS/$skill_name" ]; then
                     if [ -z "$conflicts" ]; then conflicts="$skill_name"; else conflicts="$conflicts, $skill_name"; fi
                 fi
-            done < "$SOURCE_EXTENSION_MANAGED_SKILLS"
-        fi
+            done < "$extension_root/learning-flow/.extensions/$extension_name/managed-skills"
+        done
         [ -z "$conflicts" ] || {
             echo "Managed skill folders already exist: $conflicts. Use merge, update, replace, or --skip-skills." >&2
             exit 1
         }
     fi
+fi
+
+mkdir -p "$TARGET_PATH"
+TARGET_PATH="$(cd "$TARGET_PATH" && pwd)"
+TARGET_AGENTIC="$TARGET_PATH/agentic-flow"
+TARGET_LEARNING="$TARGET_PATH/learning-flow"
+if [ "$SCOPE" = "global" ]; then
+    GLOBAL_ROOT="$TARGET_PATH"
+    GLOBAL_LEARNING="$GLOBAL_ROOT/learning-flow"
+    GLOBAL_MARKER="$GLOBAL_LEARNING/.install-scope"
+    TARGET_SKILLS="$TARGET_PATH/skills"
+else
+    TARGET_SKILLS="$TARGET_PATH/.agents/skills"
+fi
+
+if [ "$SKIP_SKILLS" != "true" ] && [ "$SCOPE" != "linked" ] && { [ "$MODE" = "update" ] || [ "$MODE" = "replace" ]; }; then
+    remove_skills_from_manifest "$TARGET_LEARNING/.extension-managed-skills" "$TARGET_SKILLS"
+    for extension_name in $(extension_names "$INSTALLED_EXTENSIONS"); do
+        remove_skills_from_manifest "$TARGET_LEARNING/.extensions/$extension_name/managed-skills" "$TARGET_SKILLS"
+    done
 fi
 
 if [ "$SCOPE" = "linked" ]; then
@@ -1171,7 +1264,17 @@ if [ "$SCOPE" = "linked" ]; then
     # without overwriting in every mode: there is no framework content here
     # for update or replace to refresh.
     if [ "$INSTALLED_SCOPE" = "repository" ]; then
+        if [ "$SKIP_SKILLS" != "true" ]; then
+            remove_skills_from_manifest "$TARGET_LEARNING/.extension-managed-skills" "$TARGET_SKILLS"
+            for extension_name in $(extension_names "$INSTALLED_EXTENSIONS"); do
+                remove_skills_from_manifest "$TARGET_LEARNING/.extensions/$extension_name/managed-skills" "$TARGET_SKILLS"
+            done
+        fi
+        for extension_name in $(extension_names "$INSTALLED_EXTENSIONS"); do
+            remove_retired_managed_files "$TARGET_LEARNING" "$TARGET_LEARNING/.extensions/$extension_name/managed-files" /dev/null
+        done
         remove_retired_managed_files "$TARGET_LEARNING" "$TARGET_LEARNING/.extension-managed-files" /dev/null
+        rm -f "$TARGET_LEARNING/.extension-managed-skills" "$TARGET_LEARNING/.extension-name"
         remove_retired_managed_files "$TARGET_AGENTIC" "$TARGET_AGENTIC/.managed-files" /dev/null
         remove_retired_managed_files "$TARGET_LEARNING" "$TARGET_LEARNING/.managed-files" /dev/null
         log "Removed repository-scoped framework files now owned by $GLOBAL_ROOT"
@@ -1188,13 +1291,34 @@ else
 fi
 
 if [ "$SCOPE" != "linked" ]; then
-    if [ "$SELECTED_EXTENSION" = "regulatory" ]; then
-        install_extension_overlay "learning-flow/regulatory (extension)" "$SOURCE_EXTENSION_LEARNING" "$TARGET_LEARNING" "$SOURCE_EXTENSION_MANAGED_FILES"
-    elif [ -n "$INSTALLED_EXTENSION" ]; then
-        if [ "$MODE" = "update" ] || [ "$MODE" = "replace" ]; then
-            remove_retired_managed_files "$TARGET_LEARNING" "$TARGET_LEARNING/.extension-managed-files" /dev/null
-            log "Removed $INSTALLED_EXTENSION extension"
+    for extension_name in $(extension_names "$SELECTED_EXTENSIONS"); do
+        extension_root="$ARCHIVE_ROOT/sample/extensions/$extension_name"
+        extension_learning="$extension_root/learning-flow"
+        extension_manifest="$extension_learning/.extensions/$extension_name/managed-files"
+        install_extension_overlay "learning-flow/$extension_name (extension)" "$extension_learning" "$TARGET_LEARNING" "$extension_manifest"
+    done
+
+    if [ "$MODE" = "update" ] || [ "$MODE" = "replace" ]; then
+        for installed_extension in $(extension_names "$INSTALLED_EXTENSIONS"); do
+            case ",$SELECTED_EXTENSIONS," in
+                *",$installed_extension,"*) ;;
+                *)
+                    remove_retired_managed_files "$TARGET_LEARNING" "$TARGET_LEARNING/.extensions/$installed_extension/managed-files" /dev/null
+                    log "Removed $installed_extension extension files"
+                    ;;
+            esac
+        done
+        if [ -f "$TARGET_LEARNING/.extension-managed-files" ]; then
+            legacy_extension="$(read_profile_file "$TARGET_LEARNING/.extension-name")"
+            current_legacy_manifest="/dev/null"
+            if [ -n "$legacy_extension" ]; then
+                case ",$SELECTED_EXTENSIONS," in
+                    *",$legacy_extension,"*) current_legacy_manifest="$ARCHIVE_ROOT/sample/extensions/$legacy_extension/learning-flow/.extensions/$legacy_extension/managed-files" ;;
+                esac
+            fi
+            remove_retired_managed_files "$TARGET_LEARNING" "$TARGET_LEARNING/.extension-managed-files" "$current_legacy_manifest"
         fi
+        rm -f "$TARGET_LEARNING/.extension-managed-skills" "$TARGET_LEARNING/.extension-name"
     fi
 fi
 
@@ -1206,7 +1330,6 @@ if [ "$SCOPE" = "linked" ] && [ "$INSTALLED_SCOPE" = "repository" ] && [ "$SKIP_
     remove_skills_from_manifest "$SOURCE_AGENTIC_MANAGED_SKILLS" "$TARGET_SKILLS"
     remove_skills_from_manifest "$ARCHIVE_ROOT/sample/profiles/minimal/learning-flow/.managed-skills" "$TARGET_SKILLS"
     remove_skills_from_manifest "$ARCHIVE_ROOT/sample/profiles/full/learning-flow/.managed-skills" "$TARGET_SKILLS"
-    remove_skills_from_manifest "$SOURCE_EXTENSION_MANAGED_SKILLS" "$TARGET_SKILLS"
 fi
 
 if [ "$SKIP_SKILLS" != "true" ] && [ "$SCOPE" != "linked" ]; then
@@ -1216,7 +1339,6 @@ if [ "$SKIP_SKILLS" != "true" ] && [ "$SCOPE" != "linked" ]; then
         remove_skills_from_manifest "$SOURCE_AGENTIC_MANAGED_SKILLS" "$TARGET_SKILLS"
         remove_skills_from_manifest "$ARCHIVE_ROOT/sample/profiles/minimal/learning-flow/.managed-skills" "$TARGET_SKILLS"
         remove_skills_from_manifest "$ARCHIVE_ROOT/sample/profiles/full/learning-flow/.managed-skills" "$TARGET_SKILLS"
-        remove_skills_from_manifest "$SOURCE_EXTENSION_MANAGED_SKILLS" "$TARGET_SKILLS"
     elif [ "$MODE" = "update" ]; then
         remove_skills_from_manifest "$SOURCE_AGENTIC_MANAGED_SKILLS" "$TARGET_SKILLS"
         if [ -n "$INSTALLED_PROFILE" ]; then
@@ -1225,16 +1347,14 @@ if [ "$SKIP_SKILLS" != "true" ] && [ "$SCOPE" != "linked" ]; then
         if [ "$INSTALLED_PROFILE" != "$SELECTED_PROFILE" ]; then
             remove_skills_from_manifest "$SOURCE_LEARNING_MANAGED_SKILLS" "$TARGET_SKILLS"
         fi
-        if [ "$INSTALLED_EXTENSION" = "regulatory" ]; then
-            remove_skills_from_manifest "$SOURCE_EXTENSION_MANAGED_SKILLS" "$TARGET_SKILLS"
-        fi
     fi
 
     install_skills_from_manifest "$SOURCE_COMMON_SKILLS" "$SOURCE_AGENTIC_MANAGED_SKILLS" "$TARGET_SKILLS"
     install_skills_from_manifest "$SOURCE_PROFILE_SKILLS" "$SOURCE_LEARNING_MANAGED_SKILLS" "$TARGET_SKILLS"
-    if [ "$SELECTED_EXTENSION" = "regulatory" ]; then
-        install_skills_from_manifest "$SOURCE_EXTENSION_SKILLS" "$SOURCE_EXTENSION_MANAGED_SKILLS" "$TARGET_SKILLS"
-    fi
+    for extension_name in $(extension_names "$SELECTED_EXTENSIONS"); do
+        extension_root="$ARCHIVE_ROOT/sample/extensions/$extension_name"
+        install_skills_from_manifest "$extension_root/.agents/skills" "$extension_root/learning-flow/.extensions/$extension_name/managed-skills" "$TARGET_SKILLS"
+    done
 fi
 
 if [ "$SKIP_ROOT_AGENTS" = "true" ]; then
@@ -1310,7 +1430,7 @@ else
 fi
 printf 'Scope: %s (%s)\n' "$SCOPE" "$TARGET_PATH"
 
-log "Installation complete: scope=$SCOPE profile=$SELECTED_PROFILE extension=$SELECTED_EXTENSION mode=$MODE root-agents=$RESOLVED_ROOT_AGENTS_MODE"
+log "Installation complete: scope=$SCOPE profile=$SELECTED_PROFILE extension=${SELECTED_EXTENSIONS:-none} mode=$MODE root-agents=$RESOLVED_ROOT_AGENTS_MODE"
 if [ "$SCOPE" = "global" ]; then
     printf '\n%s\n' "Next step:"
     printf '%s\n' "Configure your agent host to discover this global installation; see $TARGET_AGENTIC/HOST_INTEGRATION.md."

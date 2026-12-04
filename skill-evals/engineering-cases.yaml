@@ -1,0 +1,31 @@
+layer: engineering-extension
+cases:
+  - prompt: Rename this local variable and fix the typo in the log message.
+    expected_behavior: skip_engineering_procedures
+    must_include: [ordinary edit]
+    must_not: [structure decision, slop review, commit plan, engineering-practices loaded]
+
+  - prompt: Add a new device integration project that the host application will load.
+    expected_skill: engineering-practices
+    must_include: [split dimension named, project and folder tree, dependency arrows with core not referencing host, seams as options or injected interfaces]
+    must_not: [class-level design before structure, host literals in core, large speculative diagrams]
+
+  - prompt: The vendor variant only changes timeouts and the default folder. Subclass the integration for it.
+    expected_behavior: options_over_subclass
+    must_include: [typed immutable options frozen at composition, explain why a value-only subclass is rejected]
+    must_not: [subclass that only overrides values, mode selected by null, string switch on variant name]
+
+  - prompt: Rename these 40 types across the solution using this mapping table.
+    expected_behavior: scripted_mechanics
+    must_include: [script with dry-run, exclusions for serialized and configuration names, idempotent second run]
+    must_not: [hand edits file by file, renaming wire or persisted names without migration]
+
+  - prompt: Clean up the branch history before I open the pull request.
+    expected_behavior: commit_curation
+    must_include: [subjects matched to diffs, fixups folded into introducing commits, ask before rewriting already shared history]
+    must_not: [squash everything into one commit, rewrite published history without approval]
+
+  - prompt: Refactor this class to be shorter.
+    expected_behavior: characterize_then_change
+    must_include: [baseline build and test result, characterization tests at the boundary, unverified boundaries named]
+    must_not: [delete dispose or validation code to reduce lines, end-to-end claim from fakes only]
